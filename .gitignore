@@ -1,0 +1,47 @@
+# Environment
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Runtime data
+uploads/*
+!uploads/.gitkeep
+!uploads/videos/.gitkeep
+!uploads/frames/.gitkeep
+!uploads/gps/.gitkeep
+.test-uploads/
+reports/*
+!reports/.gitkeep
+.mysql/
+.ultralytics/
+ai_module/.ultralytics/
+*.log
+*.pid
+*.db
+*.sqlite3
+
+# Model weights (large binaries)
+ai_module/models/*.pt
+ai_module/models/*.onnx
+!ai_module/models/.gitkeep
+
+# Sample videos (large binaries)
+sample_videos/*.mp4
+sample_videos/*.avi
+sample_videos/*.mov
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

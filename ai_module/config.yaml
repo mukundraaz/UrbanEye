@@ -1,0 +1,74 @@
+# Urban Eye AI module configuration.
+# Only classes that exist in the loaded YOLO weights are enabled by the backend.
+
+model:
+  # Relative paths are resolved from the project root.
+  path: ai_module/models/urbaneye_yolov8.pt
+  confidence_threshold: 0.25
+  iou_threshold: 0.45
+  imgsz: 640
+  device: cpu
+
+frames:
+  # Run inference on every Nth frame. 15 => 2 samples/second for a 30 fps video.
+  frame_interval: 15
+  max_frames: 600
+
+tracking:
+  # Consecutive detections of the same class with sufficient IoU are merged into
+  # one defect track so a single pothole does not become many map markers.
+  iou_threshold: 0.30
+  max_gap_seconds: 2.5
+
+gps:
+  # Linear interpolation is only performed when two GPS samples are no more than
+  # this many seconds apart. No coordinate is extrapolated beyond this limit.
+  max_interpolation_gap_seconds: 10.0
+  # A detection timestamp may snap to a GPS sample within this many seconds.
+  max_snap_seconds: 1.0
+
+# Class metadata for the trained RDD2022 YOLOv8 model.
+# `base_severity` feeds the rule-based severity module; YOLO itself does not
+# predict severity.
+classes:
+  pothole:
+    display_name: Pothole
+    category: pothole
+    base_severity: high
+    color: "#E4572E"
+    description: "Bowl-shaped pavement cavity that can damage vehicles or injure two-wheeler riders."
+  alligator_crack:
+    display_name: Alligator Crack
+    category: road_damage
+    base_severity: high
+    color: "#D1495B"
+    description: "Interconnected fatigue cracking that often indicates base-layer failure."
+  transverse_crack:
+    display_name: Transverse Crack
+    category: road_damage
+    base_severity: medium
+    color: "#EDAE49"
+    description: "Crack running across the carriageway, commonly caused by thermal movement or settlement."
+  longitudinal_crack:
+    display_name: Longitudinal Crack
+    category: road_damage
+    base_severity: low
+    color: "#F4C95D"
+    description: "Linear crack running along the carriageway, often a sign of pavement fatigue or joints."
+
+# Categories requested by the product brief that the current weight file does
+# NOT contain. They stay disabled and are returned as unsupported by the API.
+unsupported_categories:
+  - key: waterlogging
+    label: Waterlogging
+  - key: missing_zebra_crossing
+    label: Missing Zebra Crossing
+  - key: road_obstruction
+    label: Road Obstruction
+
+# Documented, configurable rule-based severity assessment.
+# Levels are ordered from lowest to highest. Severity never comes from YOLO.
+severity:
+  levels: [low, medium, high, critical]
+  confidence_boost_threshold: 0.70
+  large_bbox_ratio: 0.03

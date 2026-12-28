@@ -1,0 +1,23 @@
+{
+  "name": "urbaneye-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Urban Eye - Smart Urban Road & Traffic Intelligence System (React + Leaflet, plain CSS)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-leaflet": "^4.2.1",
+    "react-router-dom": "^6.26.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.2",
+    "vite": "^5.4.10"
+  }
+}
