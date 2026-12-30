@@ -11,6 +11,7 @@ import {
 import {
   analysisApi,
   formatBytes,
+  formatCoord,
   formatDateTime,
   formatDuration,
   systemApi,
@@ -20,6 +21,29 @@ import {
 
 const ALLOWED_EXTENSIONS = ['.mp4', '.avi', '.mov'];
 const MAX_FILE_BYTES = 500 * 1024 * 1024;
+const DECIMAL_COORD_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+function validateLatitude(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'Latitude is required.';
+  if (!DECIMAL_COORD_RE.test(raw)) return 'Enter a valid decimal latitude (e.g. 23.2599).';
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < -90 || num > 90) {
+    return 'Latitude must be between -90 and 90.';
+  }
+  return '';
+}
+
+function validateLongitude(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'Longitude is required.';
+  if (!DECIMAL_COORD_RE.test(raw)) return 'Enter a valid decimal longitude (e.g. 77.4126).';
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < -180 || num > 180) {
+    return 'Longitude must be between -180 and 180.';
+  }
+  return '';
+}
 
 function validateFile(file) {
   if (!file) return 'Choose a video file first.';
@@ -52,6 +76,10 @@ export default function UploadPage() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [fileError, setFileError] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [coordTouched, setCoordTouched] = useState({ latitude: false, longitude: false });
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -136,8 +164,15 @@ export default function UploadPage() {
     if (file) chooseFile(file);
   }
 
+  const latError = validateLatitude(latitude);
+  const lonError = validateLongitude(longitude);
+  const showLatError = (coordTouched.latitude || submitAttempted) && Boolean(latError);
+  const showLonError = (coordTouched.longitude || submitAttempted) && Boolean(lonError);
+  const coordsValid = !latError && !lonError;
+
   async function handleUpload(event) {
     event.preventDefault();
+    setSubmitAttempted(true);
     setUploadError('');
     setUploadSuccess('');
     const problem = validateFile(selectedFile);
@@ -145,19 +180,30 @@ export default function UploadPage() {
       setFileError(problem);
       return;
     }
+    if (!coordsValid) {
+      setCoordTouched({ latitude: true, longitude: true });
+      setUploadError('Please enter valid latitude (-90 to 90) and longitude (-180 to 180) coordinates.');
+      return;
+    }
     setUploading(true);
     setUploadProgress(0);
     setUploadStage('uploading');
     try {
       const video = await uploadVideo(selectedFile, {
+        latitude: Number(latitude.trim()),
+        longitude: Number(longitude.trim()),
         onProgress: (percent) => setUploadProgress(percent),
         onUploadComplete: () => setUploadStage('validating'),
       });
       setUploadStage('done');
       setUploadSuccess(
-        `"${video.original_filename}" uploaded successfully (video #${video.id}). You can now attach a GPX track and run AI analysis below.`
+        `"${video.original_filename}" uploaded successfully (video #${video.id}) at ${formatCoord(video.latitude)}, ${formatCoord(video.longitude)}. Start AI analysis below to plot detections on the map.`
       );
       setSelectedFile(null);
+      setLatitude('');
+      setLongitude('');
+      setCoordTouched({ latitude: false, longitude: false });
+      setSubmitAttempted(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await refreshVideos({ silent: true });
     } catch (err) {
@@ -206,45 +252,7 @@ export default function UploadPage() {
         </div>
       )}
 
-      {modelInfo && (
-        <div className="card model-card">
-          <div className="card-body model-card-body">
-            <div>
-              <div className="model-card-title">
-                <span className={`dot ${modelInfo.ready ? 'dot-ok' : 'dot-bad'}`} />
-                {modelInfo.ready ? 'Trained YOLOv8 model ready' : 'Trained YOLOv8 model not loaded'}
-              </div>
-              <div className="model-card-path mono">{modelInfo.path}</div>
-            </div>
-            <div className="model-classes">
-              {(modelInfo.supported_classes.length ? modelInfo.supported_classes : modelInfo.configured_classes).map(
-                (item) => (
-                  <span className="class-chip" key={item.name}>
-                    <span className="class-dot" style={{ background: item.color }} />
-                    {item.display_name}
-                    <em>{item.base_severity} base</em>
-                  </span>
-                )
-              )}
-              {modelInfo.unsupported_categories?.map((item) => (
-                <span className="class-chip class-chip-off" key={item.key} title="Not present in the trained weights">
-                  {item.label}
-                  <em>unsupported</em>
-                </span>
-              ))}
-            </div>
-            <div className="model-meta">
-              <span>Frame interval: every {modelInfo.pipeline?.frame_interval} frames</span>
-              <span>Confidence ≥ {modelInfo.pipeline?.confidence_threshold}</span>
-              <span>Max frames: {modelInfo.pipeline?.max_frames}</span>
-              <span>Device: {modelInfo.pipeline?.device}</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="upload-layout">
-        <section className="card">
+      <section className="card">
           <div className="card-header">
             <div>
               <h2 className="card-title">1 · Upload road footage</h2>
@@ -342,6 +350,74 @@ export default function UploadPage() {
                 </div>
               )}
 
+              <div className="coord-section">
+                <div className="coord-section-header">
+                  <span className="coord-pin-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                  </span>
+                  <div>
+                    <h3 className="coord-section-title">Road Location Coordinates</h3>
+                    <p className="coord-section-desc">
+                      Enter the geographical coordinates where this road video was recorded. These coordinates will be
+                      used to plot detected road defects on the map.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="form-row coord-grid">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="video-latitude">
+                      Latitude
+                    </label>
+                    <input
+                      id="video-latitude"
+                      type="text"
+                      inputMode="decimal"
+                      className={`form-input${showLatError ? ' form-input-error' : ''}`}
+                      placeholder="Enter latitude (e.g. 23.2599)"
+                      value={latitude}
+                      onChange={(event) => setLatitude(event.target.value)}
+                      onBlur={() => setCoordTouched((prev) => ({ ...prev, latitude: true }))}
+                      disabled={uploading}
+                      aria-invalid={showLatError}
+                      aria-describedby={showLatError ? 'latitude-error' : undefined}
+                    />
+                    {showLatError && (
+                      <div id="latitude-error" className="coord-field-error" role="alert">
+                        {latError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="video-longitude">
+                      Longitude
+                    </label>
+                    <input
+                      id="video-longitude"
+                      type="text"
+                      inputMode="decimal"
+                      className={`form-input${showLonError ? ' form-input-error' : ''}`}
+                      placeholder="Enter longitude (e.g. 77.4126)"
+                      value={longitude}
+                      onChange={(event) => setLongitude(event.target.value)}
+                      onBlur={() => setCoordTouched((prev) => ({ ...prev, longitude: true }))}
+                      disabled={uploading}
+                      aria-invalid={showLonError}
+                      aria-describedby={showLonError ? 'longitude-error' : undefined}
+                    />
+                    {showLonError && (
+                      <div id="longitude-error" className="coord-field-error" role="alert">
+                        {lonError}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {(uploading || uploadStage === 'done') && (
                 <div className="upload-progress">
                   <ProgressBar
@@ -364,7 +440,7 @@ export default function UploadPage() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={!selectedFile || uploading}
+                  disabled={!selectedFile || !coordsValid || uploading}
                 >
                   {uploading ? 'Uploading…' : 'Upload video'}
                 </button>
@@ -375,48 +451,6 @@ export default function UploadPage() {
             </form>
           </div>
         </section>
-
-        <section className="card guide-card">
-          <div className="card-header">
-            <h2 className="card-title">How analysis works</h2>
-          </div>
-          <div className="card-body">
-            <ol className="process-list">
-              <li>
-                <span className="process-step">1</span>
-                <div>
-                  <strong>Upload the video</strong>
-                  <p>Stored on disk; duration, FPS and resolution are probed with OpenCV.</p>
-                </div>
-              </li>
-              <li>
-                <span className="process-step">2</span>
-                <div>
-                  <strong>Attach a GPX track (optional but needed for the map)</strong>
-                  <p>Supply the video start time in UTC so GPS points align to frame timestamps.</p>
-                </div>
-              </li>
-              <li>
-                <span className="process-step">3</span>
-                <div>
-                  <strong>Run AI analysis</strong>
-                  <p>
-                    Every {modelInfo?.pipeline?.frame_interval ?? 15}th frame is sampled, run through the trained
-                    YOLOv8 model, deduplicated and scored by the rule-based severity module.
-                  </p>
-                </div>
-              </li>
-              <li>
-                <span className="process-step">4</span>
-                <div>
-                  <strong>Review results</strong>
-                  <p>Inspect annotated frames, manage issues and view GPX-located detections on the map.</p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </section>
-      </div>
 
       <section className="card">
         <div className="card-header">
@@ -486,7 +520,9 @@ export default function UploadPage() {
                               ? video.gps_alignment === 'absolute'
                                 ? 'aligned to video start time'
                                 : 'aligned to first GPX point'
-                              : 'not attached'}
+                              : video.latitude !== null && video.longitude !== null
+                                ? `manual (${formatCoord(video.latitude)}, ${formatCoord(video.longitude)})`
+                                : 'not attached'}
                           </strong>
                         </span>
                       </div>
@@ -554,9 +590,16 @@ export default function UploadPage() {
                         {video.gps_record_count > 0 ? 'Manage GPX' : 'Attach GPX'}
                       </button>
                       {status === 'completed' && (
-                        <Link to={`/results?video=${video.id}`} className="btn btn-ghost btn-sm">
-                          View results →
-                        </Link>
+                        <>
+                          <Link to={`/results?video=${video.id}`} className="btn btn-ghost btn-sm">
+                            View results →
+                          </Link>
+                          {video.detection_count > 0 && (
+                            <Link to="/map" className="btn btn-ghost btn-sm">
+                              View on map →
+                            </Link>
+                          )}
+                        </>
                       )}
                     </div>
                   </article>

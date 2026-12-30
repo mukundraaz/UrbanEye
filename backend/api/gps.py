@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user
@@ -9,6 +9,7 @@ from backend.models.user import User
 from backend.models.video import UploadedVideo
 from backend.services.gps_service import (
     GpsUploadError,
+    get_gps_status,
     get_gps_summary,
     upload_gps_for_video,
 )
@@ -74,6 +75,18 @@ async def upload_gps(
     except GpsUploadError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return result
+
+
+@router.get("/status")
+def gps_status(
+    video_id: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """GPS attachment/sync status for all videos or one specific video."""
+
+    video = _get_video_or_404(db, video_id) if video_id is not None else None
+    return get_gps_status(db, video)
 
 
 @router.get("/{video_id}")

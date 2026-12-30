@@ -14,10 +14,14 @@ import {
 import {
   SEVERITY_ORDER,
   analysisApi,
+  coordCacheKey,
   detectionsApi,
+  formatCoordDisplay,
   formatDateTime,
   formatDuration,
+  hasValidCoords,
   locationStatusLabel,
+  reverseGeocode,
   systemApi,
   titleCase,
   videosApi,
@@ -37,7 +41,9 @@ function Thumb({ src, alt }) {
   return <img className="result-image" src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
 }
 
-function DetectionCard({ item, onOpen }) {
+function DetectionCard({ item, placeName, onOpen }) {
+  const validCoords = hasValidCoords(item.latitude, item.longitude);
+  const locationText = validCoords ? placeName || 'GPS coordinates available' : null;
   return (
     <article className="result-card">
       <button
@@ -79,17 +85,13 @@ function DetectionCard({ item, onOpen }) {
           </div>
           <div>
             <dt>Location</dt>
-            <dd>
-              <LocationBadge status={item.location_status} />
+            <dd className={validCoords ? 'truncate' : undefined} title={locationText || undefined}>
+              {validCoords ? locationText : <LocationBadge status={item.location_status} />}
             </dd>
           </div>
           <div>
             <dt>Coordinates</dt>
-            <dd className="mono">
-              {item.latitude !== null && item.longitude !== null
-                ? `${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}`
-                : 'Not available'}
-            </dd>
+            <dd className="mono">{formatCoordDisplay(item.latitude, item.longitude)}</dd>
           </div>
           <div>
             <dt>Issue</dt>
@@ -120,6 +122,7 @@ export default function ResultsPage() {
   const [videos, setVideos] = useState([]);
   const [modelInfo, setModelInfo] = useState(null);
   const [items, setItems] = useState([]);
+  const [placeNames, setPlaceNames] = useState({});
   const [total, setTotal] = useState(0);
   const [videoStatus, setVideoStatus] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -203,6 +206,40 @@ export default function ResultsPage() {
     loadDetections();
     return () => controller.abort();
   }, [selectedVideo, severity, className, locationStatus, skip, refreshTick]);
+
+  // Reverse-geocode unique coordinate pairs once per page of detections.
+  useEffect(() => {
+    const uniquePairs = new Map();
+    items.forEach((item) => {
+      const key = coordCacheKey(item.latitude, item.longitude);
+      if (key && !uniquePairs.has(key)) {
+        uniquePairs.set(key, [Number(item.latitude), Number(item.longitude)]);
+      }
+    });
+    if (uniquePairs.size === 0) return undefined;
+
+    const controller = new AbortController();
+    Promise.all(
+      Array.from(uniquePairs.entries()).map(async ([key, [lat, lon]]) => {
+        const name = await reverseGeocode(lat, lon, controller.signal);
+        return [key, name];
+      })
+    ).then((entries) => {
+      if (controller.signal.aborted) return;
+      setPlaceNames((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        entries.forEach(([key, name]) => {
+          if (name && next[key] !== name) {
+            next[key] = name;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    });
+    return () => controller.abort();
+  }, [items]);
 
   // Poll a specific video while its analysis is still running.
   const activeStatus = videoStatus?.processing_status;
@@ -349,6 +386,7 @@ export default function ResultsPage() {
                 <option value="all">Any location status</option>
                 <option value="gps_exact">GPS exact</option>
                 <option value="gps_interpolated">GPS interpolated</option>
+                <option value="manual">Manual location</option>
                 <option value="unavailable">No GPS</option>
               </select>
             </div>
@@ -475,9 +513,17 @@ export default function ResultsPage() {
       ) : (
         <>
           <div className="results-grid">
-            {items.map((item) => (
-              <DetectionCard key={item.id} item={item} onOpen={openDetail} />
-            ))}
+            {items.map((item) => {
+              const key = coordCacheKey(item.latitude, item.longitude);
+              return (
+                <DetectionCard
+                  key={item.id}
+                  item={item}
+                  placeName={key ? placeNames[key] : undefined}
+                  onOpen={openDetail}
+                />
+              );
+            })}
           </div>
           {selectedVideo === 'all' && (
             <Pagination skip={skip} limit={PAGE_SIZE} total={total} onChange={setSkip} />

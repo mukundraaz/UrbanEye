@@ -35,7 +35,7 @@ export default function LoginPage() {
       <section className="auth-hero">
         <div className="auth-brand">
           <div className="brand-mark brand-mark-large" aria-hidden="true">
-            <span className="brand-eye" />
+            <img src="/urban-eye-logo.jpg" alt="" className="brand-logo-img" />
           </div>
           <span>URBAN EYE</span>
         </div>

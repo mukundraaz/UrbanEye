@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS uploaded_videos (
   total_frames INT NULL,
   error_message TEXT NULL,
   owner_id INT NULL,
+  latitude DOUBLE NULL,
+  longitude DOUBLE NULL,
   video_start_utc DATETIME NULL,
   gps_time_offset_seconds FLOAT NOT NULL DEFAULT 0,
   gps_alignment VARCHAR(20) NULL,

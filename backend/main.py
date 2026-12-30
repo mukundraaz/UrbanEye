@@ -56,6 +56,11 @@ async def lifespan(_: FastAPI):
         )
     except Exception as exc:
         logger.error("AI model is not ready: %s", exc)
+
+    logger.info("Backend URL: %s", settings.PUBLIC_BACKEND_URL)
+    logger.info("Backend API docs: %s/docs", settings.PUBLIC_BACKEND_URL)
+    logger.info("Backend health check: %s/api/health", settings.PUBLIC_BACKEND_URL)
+    logger.info("Frontend URL: %s", settings.FRONTEND_URL)
     yield
 
 
@@ -146,6 +151,18 @@ async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONRespons
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "An unexpected server error occurred. Please check the backend logs."},
     )
+
+
+@app.get("/", tags=["system"])
+def root():
+    return {
+        "service": "Urban Eye API",
+        "status": "running",
+        "frontend_url": settings.FRONTEND_URL,
+        "docs_url": "/docs",
+        "health_url": "/api/health",
+        "model_info_url": "/api/model/info",
+    }
 
 
 @app.get("/api/health", tags=["system"])

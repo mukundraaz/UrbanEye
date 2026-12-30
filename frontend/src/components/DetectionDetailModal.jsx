@@ -8,7 +8,15 @@ import {
   Modal,
   SeverityBadge,
 } from './ui.jsx';
-import { detectionsApi, formatCoord, formatDateTime, locationStatusLabel, titleCase } from '../services/api.js';
+import {
+  detectionsApi,
+  formatCoordDisplay,
+  formatDateTime,
+  hasValidCoords,
+  locationStatusLabel,
+  reverseGeocode,
+  titleCase,
+} from '../services/api.js';
 
 function DetailRow({ label, children, mono = false }) {
   return (
@@ -24,6 +32,7 @@ export default function DetectionDetailModal({ detectionId, onClose }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
+  const [placeName, setPlaceName] = useState(null);
 
   const load = useCallback(
     async (signal) => {
@@ -50,6 +59,18 @@ export default function DetectionDetailModal({ detectionId, onClose }) {
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!detection || !hasValidCoords(detection.latitude, detection.longitude)) {
+      setPlaceName(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    reverseGeocode(detection.latitude, detection.longitude, controller.signal).then((name) => {
+      if (!controller.signal.aborted) setPlaceName(name);
+    });
+    return () => controller.abort();
+  }, [detection]);
 
   const title = detection
     ? `${detection.display_name} · ${detection.detection_code}`
@@ -82,7 +103,10 @@ export default function DetectionDetailModal({ detectionId, onClose }) {
             </p>
             <div className="detail-badges">
               <SeverityBadge severity={detection.severity} />
-              <LocationBadge status={detection.location_status} />
+              <LocationBadge
+                status={detection.location_status}
+                hasCoords={hasValidCoords(detection.latitude, detection.longitude)}
+              />
               {detection.issue && <IssueStatusBadge status={detection.issue.issue_status} />}
             </div>
           </div>
@@ -131,22 +155,42 @@ export default function DetectionDetailModal({ detectionId, onClose }) {
             <section>
               <h4 className="detail-section-title">Location</h4>
               <dl className="detail-grid">
+                <DetailRow label="Location">
+                  {hasValidCoords(detection.latitude, detection.longitude)
+                    ? placeName || 'GPS coordinates available'
+                    : 'No GPS'}
+                </DetailRow>
+                <DetailRow label="Coordinates" mono>
+                  {formatCoordDisplay(detection.latitude, detection.longitude)}
+                </DetailRow>
                 <DetailRow label="Latitude" mono>
-                  {formatCoord(detection.latitude)}
+                  {hasValidCoords(detection.latitude, detection.longitude)
+                    ? Number(Number(detection.latitude).toFixed(6))
+                    : '—'}
                 </DetailRow>
                 <DetailRow label="Longitude" mono>
-                  {formatCoord(detection.longitude)}
+                  {hasValidCoords(detection.latitude, detection.longitude)
+                    ? Number(Number(detection.longitude).toFixed(6))
+                    : '—'}
                 </DetailRow>
                 <DetailRow label="Location status">
-                  <LocationBadge status={detection.location_status} />
+                  <LocationBadge
+                    status={detection.location_status}
+                    hasCoords={hasValidCoords(detection.latitude, detection.longitude)}
+                  />
                 </DetailRow>
                 <DetailRow label="Status meaning">{locationStatusLabel(detection.location_status)}</DetailRow>
+                <DetailRow label="GPS timestamp (UTC)">
+                  {detection.gps_timestamp ? formatDateTime(detection.gps_timestamp) : '—'}
+                </DetailRow>
               </dl>
-              {detection.location_status === 'unavailable' && (
-                <p className="helper-text">
-                  No GPS track covered this frame timestamp, so the detection is intentionally excluded from the map.
-                </p>
-              )}
+              {detection.location_status === 'unavailable' &&
+                !hasValidCoords(detection.latitude, detection.longitude) && (
+                  <p className="helper-text">
+                    No GPS coordinates or GPX track were attached to this video, so the detection is excluded from the
+                    map.
+                  </p>
+                )}
             </section>
 
             <section>

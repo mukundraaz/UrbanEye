@@ -121,6 +121,10 @@ def test_full_detection_gps_map_issue_report_flow(client, auth, short_pothole_cl
         # Without GPS upload, nothing is located (no fabricated coordinates).
         assert item["location_status"] == "unavailable"
         assert item["latitude"] is None and item["longitude"] is None
+        assert item["gps_timestamp"] is None
+        assert item["detection_class"] == item["class_name"]
+        assert item["frame_number"] == item["frame_index"]
+        assert item["video_timestamp"] == item["frame_timestamp"]
         assert item["annotated_frame_url"].startswith("/uploads/frames/")
         # Server-side mapping check that the stored path matches a real saved file.
         db = TestingSessionLocal()
@@ -213,6 +217,47 @@ def test_full_detection_gps_map_issue_report_flow(client, auth, short_pothole_cl
         assert -90 <= item["latitude"] <= 90
         assert -180 <= item["longitude"] <= 180
         assert item["location_status"] in {"gps_exact", "gps_interpolated"}
+        # Requested map/detection fields are present with real values.
+        assert item["detection_class"] == item["class_name"]
+        assert item["frame_number"] == item["frame_index"]
+        assert item["video_timestamp"] == item["frame_timestamp"]
+        assert item["video_name"] == "pothole_clip.mp4"
+        assert item["gps_timestamp"] is not None
+        assert item["gps_timestamp"].endswith("Z")
+
+    mapped_detail = client.get(f"/api/map/detections/{map_body['items'][0]['id']}", headers=auth)
+    assert mapped_detail.status_code == 200
+    assert mapped_detail.json()["id"] == map_body["items"][0]["id"]
+    assert mapped_detail.json()["latitude"] == map_body["items"][0]["latitude"]
+    assert client.get("/api/map/detections/999999", headers=auth).status_code == 404
+
+    map_stats = client.get("/api/map/statistics", headers=auth).json()
+    assert map_stats["total_detections"] == detection_count
+    assert map_stats["mapped_detections"] == detection_count
+    assert map_stats["located_detections"] == detection_count
+    assert map_stats["unlocated_detections"] == 0
+    assert map_stats["gps_coverage_percent"] == 100.0
+    assert map_stats["videos_with_gps"] == 1
+    assert map_stats["total_gps_records"] == 30
+    assert sum(map_stats["by_severity"].values()) == detection_count
+    assert sum(map_stats["by_class"].values()) == detection_count
+    assert sum(map_stats["by_category"].values()) == detection_count
+    lats = [item["latitude"] for item in map_body["items"]]
+    lons = [item["longitude"] for item in map_body["items"]]
+    assert map_stats["bounds"]["min_latitude"] == min(lats)
+    assert map_stats["bounds"]["max_latitude"] == max(lats)
+    assert map_stats["bounds"]["min_longitude"] == min(lons)
+    assert map_stats["bounds"]["max_longitude"] == max(lons)
+
+    gps_status = client.get("/api/gps/status", headers=auth).json()
+    assert gps_status["videos_with_gps"] == 1
+    assert gps_status["total_gps_records"] == 30
+    entry = next(item for item in gps_status["videos"] if item["video_id"] == video_id)
+    assert entry["record_count"] == 30
+    assert entry["alignment"] == "absolute"
+    assert entry["video_start_utc"] == "2026-12-26T09:00:00Z"
+    assert entry["located_detections"] == detection_count
+    assert entry["unlocated_detections"] == 0
 
     # Filters: severity, category and class
     severities = {item["severity"] for item in map_body["items"]}
@@ -363,8 +408,14 @@ def test_full_detection_gps_map_issue_report_flow(client, auth, short_pothole_cl
     assert far_upload.json()["located_detections"] == 0
     assert far_upload.json()["unlocated_detections"] == detection_count
     assert client.get("/api/map/detections", headers=auth).json()["total"] == 0
+    assert client.get(f"/api/map/detections/{first['id']}", headers=auth).status_code == 404
+    far_stats = client.get("/api/map/statistics", headers=auth).json()
+    assert far_stats["located_detections"] == 0
+    assert far_stats["unlocated_detections"] == detection_count
+    assert far_stats["bounds"] is None
     after_far = client.get(f"/api/analysis/{video_id}/results", headers=auth).json()["items"]
     assert all(item["latitude"] is None and item["location_status"] == "unavailable" for item in after_far)
+    assert all(item["gps_timestamp"] is None for item in after_far)
 
     # 15. Re-uploading the correct GPX restores the coordinates.
     re_upload = client.post(
@@ -492,3 +543,111 @@ def test_recover_interrupted_analyses_marks_jobs_failed(client, auth, tmp_path):
     status = client.get(f"/api/analysis/{video_id}/status", headers=auth).json()
     assert status["processing_status"] == "failed"
     assert "interrupted" in status["error_message"].lower()
+
+
+def test_manual_coordinate_upload_validation(client, auth, tmp_path):
+    sample = tmp_path / "coord_check.avi"
+    from ai_module.tests.backend_helpers import make_synthetic_video
+
+    make_synthetic_video(sample, fps=10.0, seconds=1, width=160, height=120)
+    raw = sample.read_bytes()
+
+    # Only latitude without longitude
+    res = client.post(
+        "/api/videos/upload",
+        headers=auth,
+        data={"latitude": "23.2599"},
+        files={"file": ("coord.avi", raw, "video/x-msvideo")},
+    )
+    assert res.status_code == 422
+
+    # Out-of-range latitude
+    res = client.post(
+        "/api/videos/upload",
+        headers=auth,
+        data={"latitude": "95.0", "longitude": "77.4126"},
+        files={"file": ("coord.avi", raw, "video/x-msvideo")},
+    )
+    assert res.status_code == 422
+
+    # Out-of-range longitude
+    res = client.post(
+        "/api/videos/upload",
+        headers=auth,
+        data={"latitude": "23.2599", "longitude": "-185.0"},
+        files={"file": ("coord.avi", raw, "video/x-msvideo")},
+    )
+    assert res.status_code == 422
+
+
+def test_manual_coordinates_connect_yolo_detections_to_map(client, auth, short_pothole_clip):
+    video_path = short_pothole_clip
+    lat = 23.2599
+    lon = 77.4126
+
+    with video_path.open("rb") as handle:
+        upload = client.post(
+            "/api/videos/upload",
+            headers=auth,
+            data={"latitude": str(lat), "longitude": str(lon)},
+            files={"file": (video_path.name, handle, "video/mp4")},
+        )
+    assert upload.status_code == 201, upload.text
+    uploaded = upload.json()
+    assert uploaded["latitude"] == pytest.approx(lat)
+    assert uploaded["longitude"] == pytest.approx(lon)
+    video_id = uploaded["id"]
+
+    start = client.post(f"/api/analysis/{video_id}", headers=auth)
+    assert start.status_code == 202, start.text
+
+    status_payload = client.get(f"/api/analysis/{video_id}/status", headers=auth).json()
+    assert status_payload["processing_status"] == "completed"
+    assert status_payload["detection_count"] > 0
+
+    results = client.get(f"/api/analysis/{video_id}/results", headers=auth).json()
+    assert len(results["items"]) == status_payload["detection_count"]
+    for item in results["items"]:
+        assert item["latitude"] == pytest.approx(lat)
+        assert item["longitude"] == pytest.approx(lon)
+        assert item["location_status"] == "manual"
+        assert item["video_name"] == video_path.name
+        assert item["frame_number"] is not None
+        assert item["video_timestamp"] is not None
+
+    mapped = client.get("/api/map/detections", headers=auth).json()
+    assert mapped["total"] == len(results["items"])
+    assert len(mapped["items"]) == len(results["items"])
+    for item in mapped["items"]:
+        assert item["latitude"] == pytest.approx(lat)
+        assert item["longitude"] == pytest.approx(lon)
+        assert item["location_status"] == "manual"
+
+    # Also verify Detection Details API (/api/detections/{id}) returns video coordinates
+    # even if detection-level GPS columns are NULL in the DB.
+    first_id = results["items"][0]["id"]
+    detail = client.get(f"/api/detections/{first_id}", headers=auth)
+    assert detail.status_code == 200
+    detail_json = detail.json()
+    assert detail_json["latitude"] == pytest.approx(lat)
+    assert detail_json["longitude"] == pytest.approx(lon)
+    assert detail_json["location_status"] == "manual"
+
+    db = TestingSessionLocal()
+    try:
+        from backend.models.detection import Detection
+
+        det_row = db.get(Detection, first_id)
+        det_row.latitude = None
+        det_row.longitude = None
+        det_row.location_status = "unavailable"
+        db.commit()
+    finally:
+        db.close()
+
+    fallback_detail = client.get(f"/api/detections/{first_id}", headers=auth)
+    assert fallback_detail.status_code == 200
+    fb_json = fallback_detail.json()
+    assert fb_json["latitude"] == pytest.approx(lat)
+    assert fb_json["longitude"] == pytest.approx(lon)
+    assert fb_json["location_status"] == "manual"

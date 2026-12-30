@@ -82,14 +82,17 @@ export function IssueStatusBadge({ status }) {
   return <span className={`badge badge-status badge-${value}`}>{titleCase(value)}</span>;
 }
 
-export function LocationBadge({ status }) {
+export function LocationBadge({ status, hasCoords = false }) {
   const value = status || 'unavailable';
   const map = {
     gps_exact: { label: 'GPS exact', cls: 'badge-located' },
     gps_interpolated: { label: 'GPS interpolated', cls: 'badge-located' },
-    unavailable: { label: 'No GPS', cls: 'badge-muted' },
+    manual: { label: 'GPS Available', cls: 'badge-located' },
+    unavailable: hasCoords
+      ? { label: 'GPS Available', cls: 'badge-located' }
+      : { label: 'No GPS', cls: 'badge-muted' },
   };
-  const info = map[value] || { label: titleCase(value), cls: 'badge-muted' };
+  const info = map[value] || (hasCoords ? { label: 'GPS Available', cls: 'badge-located' } : { label: titleCase(value), cls: 'badge-muted' });
   return <span className={`badge ${info.cls}`}>{info.label}</span>;
 }
 

@@ -123,7 +123,7 @@ export const systemApi = {
 
 /* ---------------------------------------------------------------- videos */
 
-export function uploadVideo(file, { onProgress, onUploadComplete } = {}) {
+export function uploadVideo(file, { latitude, longitude, onProgress, onUploadComplete } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/api/videos/upload`);
@@ -161,6 +161,12 @@ export function uploadVideo(file, { onProgress, onUploadComplete } = {}) {
 
     const form = new FormData();
     form.append('file', file, file.name);
+    if (latitude !== undefined && latitude !== null && latitude !== '') {
+      form.append('latitude', String(latitude));
+    }
+    if (longitude !== undefined && longitude !== null && longitude !== '') {
+      form.append('longitude', String(longitude));
+    }
     xhr.send(form);
   });
 }
@@ -188,6 +194,8 @@ export const detectionsApi = {
 
 export const mapApi = {
   detections: (params, signal) => request(`/api/map/detections${buildQuery(params)}`, { signal }),
+  detection: (detectionId, signal) => request(`/api/map/detections/${detectionId}`, { signal }),
+  statistics: (signal) => request('/api/map/statistics', { signal }),
 };
 
 export const dashboardApi = {
@@ -214,6 +222,7 @@ export const issuesApi = {
 /* ------------------------------------------------------------------- gps */
 
 export const gpsApi = {
+  status: (params, signal) => request(`/api/gps/status${buildQuery(params)}`, { signal }),
   summary: (videoId, signal) => request(`/api/gps/${videoId}`, { signal }),
   upload: ({ videoId, file, videoStartUtc, timeOffsetSeconds = 0 }) => {
     const form = new FormData();
@@ -311,6 +320,60 @@ export function formatCoord(value) {
   return Number(value).toFixed(6);
 }
 
+export function hasValidCoords(latitude, longitude) {
+  if (latitude === null || latitude === undefined || longitude === null || longitude === undefined) {
+    return false;
+  }
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  return Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+}
+
+export function coordCacheKey(latitude, longitude) {
+  if (!hasValidCoords(latitude, longitude)) return '';
+  return `${Number(latitude).toFixed(5)},${Number(longitude).toFixed(5)}`;
+}
+
+export function formatCoordDisplay(latitude, longitude) {
+  if (!hasValidCoords(latitude, longitude)) return 'Not available';
+  return `${Number(Number(latitude).toFixed(6))}, ${Number(Number(longitude).toFixed(6))}`;
+}
+
+const geocodeCache = new Map();
+
+export async function reverseGeocode(latitude, longitude, signal) {
+  const key = coordCacheKey(latitude, longitude);
+  if (!key) return null;
+  if (geocodeCache.has(key)) return geocodeCache.get(key);
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      Number(latitude)
+    )}&lon=${encodeURIComponent(Number(longitude))}&zoom=16&addressdetails=1`;
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const addr = data?.address || {};
+    const parts = [
+      addr.road || addr.pedestrian || addr.highway,
+      addr.suburb || addr.neighbourhood || addr.quarter || addr.village || addr.town || addr.city_district,
+      addr.city || addr.town || addr.county || addr.state_district,
+      addr.state,
+    ].filter(Boolean);
+    const deduped = [...new Set(parts)];
+    const placeName = deduped.length > 0 ? deduped.slice(0, 3).join(', ') : data?.display_name || null;
+    if (placeName) {
+      geocodeCache.set(key, placeName);
+    }
+    return placeName;
+  } catch {
+    return null;
+  }
+}
+
 export function titleCase(value) {
   if (!value) return '';
   return String(value)
@@ -321,6 +384,7 @@ export function titleCase(value) {
 export function locationStatusLabel(status) {
   if (status === 'gps_exact') return 'GPS exact timestamp';
   if (status === 'gps_interpolated') return 'GPS interpolated';
+  if (status === 'manual') return 'Manual video location';
   if (status === 'unavailable') return 'Location unavailable';
   return status || 'Unknown';
 }
@@ -329,8 +393,8 @@ export const SEVERITY_ORDER = ['low', 'medium', 'high', 'critical'];
 export const ISSUE_STATUSES = ['open', 'assigned', 'in_progress', 'resolved'];
 
 export const SEVERITY_COLORS = {
-  low: '#2a9d8f',
-  medium: '#e9a23b',
-  high: '#e76f51',
-  critical: '#c1121f',
+  low: '#2e9e5b',
+  medium: '#f59e0b',
+  high: '#dc2626',
+  critical: '#7f1d1d',
 };

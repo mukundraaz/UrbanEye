@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session, selectinload
 
 from backend.api.deps import get_current_user
@@ -12,6 +12,7 @@ from backend.services.video_service import (
     VideoValidationError,
     create_video_record,
     save_video_upload,
+    validate_coordinates,
 )
 
 router = APIRouter()
@@ -27,15 +28,27 @@ def _get_video_or_404(db: Session, video_id: int) -> UploadedVideo:
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_video(
     file: UploadFile = File(...),
+    latitude: float | None = Form(None),
+    longitude: float | None = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    try:
+        validated_lat, validated_lon = validate_coordinates(latitude, longitude)
+    except VideoValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     try:
         saved = await save_video_upload(file)
     except VideoValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     try:
-        video = create_video_record(db, saved, current_user.id)
+        video = create_video_record(
+            db,
+            saved,
+            current_user.id,
+            latitude=validated_lat,
+            longitude=validated_lon,
+        )
     except Exception:
         from backend.config import settings
 

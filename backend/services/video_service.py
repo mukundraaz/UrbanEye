@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import uuid
 from pathlib import Path
 
@@ -19,6 +20,27 @@ CHUNK_SIZE = 1024 * 1024
 
 class VideoValidationError(ValueError):
     """The uploaded file is not an acceptable road video."""
+
+
+def validate_coordinates(
+    latitude: float | None,
+    longitude: float | None,
+) -> tuple[float | None, float | None]:
+    """Validate optional manual road coordinates for an uploaded video."""
+
+    if latitude is None and longitude is None:
+        return None, None
+    if latitude is None or longitude is None:
+        raise VideoValidationError("Both latitude and longitude must be provided together.")
+    lat = float(latitude)
+    lon = float(longitude)
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        raise VideoValidationError("Latitude and longitude must be finite numbers.")
+    if not -90.0 <= lat <= 90.0:
+        raise VideoValidationError("Latitude must be between -90 and 90 degrees.")
+    if not -180.0 <= lon <= 180.0:
+        raise VideoValidationError("Longitude must be between -180 and 180 degrees.")
+    return lat, lon
 
 
 def video_absolute_path(video: UploadedVideo, app_settings: Settings | None = None) -> Path:
@@ -117,7 +139,14 @@ async def save_video_upload(
     }
 
 
-def create_video_record(db: Session, saved: dict, owner_id: int | None) -> UploadedVideo:
+def create_video_record(
+    db: Session,
+    saved: dict,
+    owner_id: int | None,
+    *,
+    latitude: float | None = None,
+    longitude: float | None = None,
+) -> UploadedVideo:
     video = UploadedVideo(
         filename=saved["filename"],
         original_filename=saved["original_filename"],
@@ -131,6 +160,8 @@ def create_video_record(db: Session, saved: dict, owner_id: int | None) -> Uploa
         processing_progress=0,
         processed_frames=0,
         owner_id=owner_id,
+        latitude=latitude,
+        longitude=longitude,
     )
     db.add(video)
     db.commit()

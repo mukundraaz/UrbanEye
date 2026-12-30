@@ -59,7 +59,7 @@ export default function Layout() {
       <aside className={`sidebar${sidebarOpen ? ' sidebar-open' : ''}`} aria-label="Primary navigation">
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
-            <span className="brand-eye" />
+            <img src="/urban-eye-logo.jpg" alt="" className="brand-logo-img" />
           </div>
           <div>
             <div className="brand-name">URBAN EYE</div>

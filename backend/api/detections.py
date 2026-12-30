@@ -13,7 +13,7 @@ from backend.services.serializers import serialize_detection
 router = APIRouter()
 
 VALID_SEVERITIES = {"low", "medium", "high", "critical"}
-VALID_LOCATION_STATUSES = {"gps_exact", "gps_interpolated", "unavailable"}
+VALID_LOCATION_STATUSES = {"gps_exact", "gps_interpolated", "manual", "unavailable"}
 VALID_ISSUE_STATUSES = {"open", "assigned", "in_progress", "resolved"}
 
 

@@ -270,6 +270,28 @@ def test_gps_upload_parse_errors_and_success(client, auth, tmp_path):
     assert empty.json()["records"] == []
     assert client.get("/api/gps/999999", headers=auth).status_code == 404
 
+    # Global GPS status reports which videos have tracks and location counts.
+    status = client.get("/api/gps/status", headers=auth)
+    assert status.status_code == 200
+    status_body = status.json()
+    assert status_body["videos_total"] == 2
+    assert status_body["videos_with_gps"] == 1
+    assert status_body["videos_without_gps"] == 1
+    assert status_body["total_gps_records"] == 6
+    by_video = {entry["video_id"]: entry for entry in status_body["videos"]}
+    assert by_video[video_id]["has_gps"] is True
+    assert by_video[video_id]["record_count"] == 6
+    assert by_video[video_id]["alignment"] == "first_point"
+    assert by_video[video_id]["video_id"] == video_id
+    assert by_video[other["id"]]["has_gps"] is False
+    assert by_video[other["id"]]["record_count"] == 0
+    single_status = client.get(f"/api/gps/status?video_id={video_id}", headers=auth)
+    assert single_status.status_code == 200
+    assert single_status.json()["video_id"] == video_id
+    assert len(single_status.json()["videos"]) == 1
+    assert client.get("/api/gps/status?video_id=999999", headers=auth).status_code == 404
+    assert client.get("/api/gps/status").status_code == 401
+
 
 def test_duplicate_gps_timestamps_are_collapsed(client, auth, tmp_path):
     video = upload_video(client, auth, filename="dupgps.avi", tmp_path=tmp_path).json()
@@ -319,6 +341,27 @@ def test_empty_dashboard_map_detections_issues_and_reports(client, auth):
     assert map_response.status_code == 200
     assert map_response.json()["items"] == []
     assert map_response.json()["total"] == 0
+    assert client.get("/api/map/detections/1", headers=auth).status_code == 404
+    assert client.get("/api/map/detections/1").status_code == 401
+
+    map_stats = client.get("/api/map/statistics", headers=auth)
+    assert map_stats.status_code == 200
+    map_stats_body = map_stats.json()
+    assert map_stats_body["total_detections"] == 0
+    assert map_stats_body["located_detections"] == 0
+    assert map_stats_body["unlocated_detections"] == 0
+    assert map_stats_body["mapped_detections"] == 0
+    assert map_stats_body["bounds"] is None
+    assert map_stats_body["by_class"] == {}
+    assert map_stats_body["by_category"] == {"pothole": 0, "road_damage": 0}
+    assert map_stats_body["by_severity"] == {"low": 0, "medium": 0, "high": 0, "critical": 0}
+    assert client.get("/api/map/statistics").status_code == 401
+
+    gps_status = client.get("/api/gps/status", headers=auth)
+    assert gps_status.status_code == 200
+    assert gps_status.json()["videos_total"] == 0
+    assert gps_status.json()["videos_with_gps"] == 0
+    assert gps_status.json()["videos"] == []
 
     detections = client.get("/api/detections", headers=auth)
     assert detections.status_code == 200 and detections.json()["total"] == 0

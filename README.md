@@ -164,7 +164,7 @@ Create an account on the **Register** page, sign in, and follow the workflow bel
 2. **(Optional but required for the map) Attach GPX** — click **Attach GPX**, provide a timestamped `.gpx` track and optionally the **UTC start time of the video's first frame** plus a time offset. The backend replaces that video's GPS records and re-locates every existing detection.
 3. **Run AI analysis** — click **Start AI analysis** (or **Re-analyse** with confirmation semantics `?force=true`). Processing runs in the background; the UI polls status/progress every 1.5 s. Statuses: `uploaded → queued → processing → completed | failed`.
 4. **Detection Results** (`/results`) — filter by video, severity, class and GPS status; inspect annotated frames, bounding boxes, confidence, severity, coordinates and linked issue in a detail dialog. A per-video view polls until analysis finishes.
-5. **Live Map** (`/map`) — Leaflet + OpenStreetMap tiles; markers only for detections with real coordinates. Filter by category, severity and class; popups show the annotated thumbnail and all metadata; click opens full details.
+5. **Live Map** (`/map`) — React-Leaflet + OpenStreetMap tiles with zoom/pan, auto-fit bounds and severity-coloured markers (Low green, Medium orange, High red, Critical dark red). Only detections with real GPX-backed coordinates are plotted; unmatched detections are stored without coordinates and excluded. Category, severity and defect-class filters run locally without page reloads; the **Mapped Detections** counter and **Visible Coordinate Bounds** reflect the currently visible markers. Popups show category, confidence %, severity, latitude/longitude, video timestamp, frame number, GPS timestamp and video name, with a **View detection frame** action. The interactive empty map shows **"No geolocated detections yet."** with **Attach GPX Track** and **View All Detections** buttons (no blurred/disabled background). **Refresh** reloads detections, statistics and GPS status from the API.
 6. **Issue Management** (`/issues`) — every detection automatically creates an `open` issue. Assign/reassign to a department, and move status through `open → assigned → in_progress → resolved`.
 7. **Reports** (`/reports`) — download filtered CSV and JSON exports for detections and issues.
 
@@ -284,7 +284,11 @@ Base URL `http://127.0.0.1:8000`. All endpoints except health/model info/registe
 | GET | `/api/detections` | Filters: `video_id, class_name, severity, location_status, issue_status, skip, limit` |
 | GET | `/api/detections/{detection_id}` | Full detection + issue + source video + annotated frame URL |
 | GET | `/api/map/detections` | Only located detections (`latitude/longitude NOT NULL`, located statuses); filters `category, severity, class_name` |
+| GET | `/api/map/detections/{detection_id}` | One mapped detection (404 if missing or not geolocated) |
+| GET | `/api/map/statistics` | Mapped/unlocated counts, GPS coverage, severity/class/category breakdown, visible bounds |
 | GET | `/api/dashboard/stats` | Aggregated stats from MySQL (unsupported categories = `null`) |
+
+Detection JSON keeps both the existing names and the map field names: `id, video_id, detection_class/class_name, confidence, severity, frame_number/frame_index, video_timestamp/frame_timestamp, gps_timestamp, latitude, longitude, video_name/video_source, created_at`. `gps_timestamp` is the UTC target time (`video_start_utc + video_timestamp + time_offset_seconds`) matched against the GPX track and is `null` for unlocated detections.
 
 ### Issues & departments
 | Method | Path | Description |
@@ -300,6 +304,7 @@ Base URL `http://127.0.0.1:8000`. All endpoints except health/model info/registe
 | Method | Path | Description |
 |---|---|---|
 | POST | `/api/gps/upload` | `multipart/form-data`: `file` (.gpx), `video_id`, optional `video_start_utc` (ISO-8601), `time_offset_seconds`; replaces track and re-syncs detections |
+| GET | `/api/gps/status` | GPS coverage across all videos (optional `?video_id=` for one video): track counts, alignment, located/unlocated detections |
 | GET | `/api/gps/{video_id}` | Track summary, alignment metadata, sync counts, records |
 
 ### Reports
@@ -324,7 +329,7 @@ Base URL `http://127.0.0.1:8000`. All endpoints except health/model info/registe
 | `/` | Dashboard — stat cards, severity/class breakdowns, issue pipeline, unsupported categories, recent detections |
 | `/upload` | Upload with drag & drop, preview, validation, progress, video library, status polling, analyze/re-analyse, GPX modal |
 | `/results` | Detection results with filters, pagination, per-video view, annotated frame cards and full detail dialog |
-| `/map` | Leaflet map with OSM tiles, severity-coloured markers, filters, popups and detail dialog; truthful empty state |
+| `/map` | Leaflet map with OSM tiles, severity-coloured markers, local filters, visible count/bounds, popup metadata + frame viewer, attach-GPX dialog, and interactive empty state |
 | `/issues` | Issue management: filter, assign/reassign department, update status, mark resolved, detail dialog |
 | `/reports` | Live counts + CSV/JSON downloads with filters |
 | `*` | 404 page |
@@ -389,7 +394,7 @@ Environment variables (`MODEL_PATH`, `CONFIDENCE_THRESHOLD`, `FRAME_INTERVAL`, `
 ## 12. Honest limitations & notes
 
 - **Model scope:** the trained weights detect only potholes and three crack types. Waterlogging, missing zebra crossings and road obstructions are *not* detectable by this model and are shown as unsupported rather than faked.
-- **Map needs real GPX data:** the application ships no GPX track. Without a user-supplied timestamped `.gpx` aligned to the video, every detection stays `unavailable` and the map truthfully shows its empty state. Coordinates come only from uploaded GPX files.
+- **Map needs real GPX data:** `sample_gpx/sample_road_track.gpx` is illustrative sample data only and must be explicitly attached to a video. Without a timestamped `.gpx` aligned to the video, every detection stays `unavailable` and the map truthfully shows its empty state. Coordinates come only from uploaded GPX files.
 - **CPU inference speed:** on CPU the 27 s sample video takes roughly 35–45 s to analyse (one YOLOv8 pass per sampled frame). Set `YOLO_DEVICE=0` to use a CUDA GPU when available.
 - **Timestamp alignment is only as good as the supplied anchor:** GPX samples are matched/interpolated in time; spatial position is never inferred from the frame image itself.
 - **Single-process background jobs:** analysis runs as in-process FastAPI background tasks guarded by a lock (one job at a time per server process). For multi-worker production deployments, replace this with a task queue; interrupted jobs are detected and marked failed on startup.

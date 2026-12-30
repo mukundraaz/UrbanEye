@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Column, DateTime, Double, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from backend.database.connection import Base, utcnow
@@ -25,6 +25,10 @@ class UploadedVideo(Base):
     total_frames = Column(Integer, nullable=True)
     error_message = Column(Text, nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    # Manual road location coordinates supplied during video upload.
+    latitude = Column(Double, nullable=True)
+    longitude = Column(Double, nullable=True)
 
     # GPS synchronisation metadata (the GPS points themselves live in gps_records).
     video_start_utc = Column(DateTime, nullable=True)

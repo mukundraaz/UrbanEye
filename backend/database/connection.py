@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from backend.config import settings
@@ -78,6 +78,14 @@ def init_db(db_engine=engine) -> None:
     from backend.models.department import Department
 
     Base.metadata.create_all(bind=db_engine)
+    inspector = inspect(db_engine)
+    if "uploaded_videos" in inspector.get_table_names():
+        existing_cols = {col["name"] for col in inspector.get_columns("uploaded_videos")}
+        with db_engine.begin() as conn:
+            if "latitude" not in existing_cols:
+                conn.execute(text("ALTER TABLE uploaded_videos ADD COLUMN latitude DOUBLE NULL"))
+            if "longitude" not in existing_cols:
+                conn.execute(text("ALTER TABLE uploaded_videos ADD COLUMN longitude DOUBLE NULL"))
     session_factory = sessionmaker(bind=db_engine, autocommit=False, autoflush=False)
     with session_factory() as db:
         existing = {row[0] for row in db.query(Department.department_name).all()}

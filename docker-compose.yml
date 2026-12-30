@@ -10,8 +10,8 @@ services:
       MYSQL_PASSWORD: urbaneye_pass
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
-      # Host port 3307 avoids colliding with a local MySQL service on 3306.
-      - "3307:3306"
+      # Host port 3308 avoids colliding with a local MySQL service on 3306/3307.
+      - "3308:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -35,6 +35,8 @@ services:
       MODEL_PATH: ai_module/models/urbaneye_yolov8.pt
       YOLO_DEVICE: cpu
       YOLO_CONFIG_DIR: /app/ai_module/.ultralytics
+      PUBLIC_BACKEND_URL: http://localhost:8000
+      FRONTEND_URL: http://localhost:5173
     ports:
       - "8000:8000"
     volumes:
@@ -44,6 +46,12 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   frontend:
     build:
@@ -51,10 +59,14 @@ services:
       dockerfile: Dockerfile
     container_name: urbaneye-frontend
     restart: unless-stopped
+    environment:
+      FRONTEND_URL: http://localhost:5173
+      BACKEND_URL: http://localhost:8000
     ports:
       - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   mysql_data:

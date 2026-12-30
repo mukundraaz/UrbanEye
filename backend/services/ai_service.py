@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ai_module.config import AIConfig, load_ai_config
 from ai_module.detector import YoloDetector
-from ai_module.gps_sync import GpsPoint
+from ai_module.gps_sync import GpsPoint, LOCATION_MANUAL, LOCATION_UNAVAILABLE
 from ai_module.pipeline import AIPipeline, DetectionRecord, PipelineError
 from backend.config import settings
 from backend.database.connection import SessionLocal
@@ -171,7 +171,25 @@ def recover_interrupted_analyses() -> int:
         db.close()
 
 
-def _new_detection(record: DetectionRecord, video_id: int, frame_index: int | None = None) -> Detection:
+def _new_detection(
+    record: DetectionRecord,
+    video_id: int,
+    frame_index: int | None = None,
+    *,
+    fallback_latitude: float | None = None,
+    fallback_longitude: float | None = None,
+) -> Detection:
+    latitude = record.latitude
+    longitude = record.longitude
+    location_status = record.location_status
+    if (
+        (latitude is None or longitude is None or location_status == LOCATION_UNAVAILABLE)
+        and fallback_latitude is not None
+        and fallback_longitude is not None
+    ):
+        latitude = float(fallback_latitude)
+        longitude = float(fallback_longitude)
+        location_status = LOCATION_MANUAL
     return Detection(
         video_id=video_id,
         class_name=record.class_name,
@@ -182,9 +200,9 @@ def _new_detection(record: DetectionRecord, video_id: int, frame_index: int | No
         bbox_y2=record.bbox_y2,
         frame_timestamp=record.frame_timestamp,
         frame_index=frame_index if frame_index is not None else getattr(record, "frame_index", None),
-        latitude=record.latitude,
-        longitude=record.longitude,
-        location_status=record.location_status,
+        latitude=latitude,
+        longitude=longitude,
+        location_status=location_status,
         severity=record.severity,
         annotated_frame_path=record.annotated_frame_path,
     )
@@ -281,7 +299,12 @@ def analyze_video(video_id: int, *, force: bool = False) -> None:
                 db.flush()
 
             for record in records:
-                detection = _new_detection(record, video_id)
+                detection = _new_detection(
+                    record,
+                    video_id,
+                    fallback_latitude=video.latitude,
+                    fallback_longitude=video.longitude,
+                )
                 db.add(detection)
                 db.flush()
                 db.add(Issue(detection_id=detection.id, issue_status="open"))
